@@ -90,6 +90,10 @@ class TrainingCVEvaluator:
         self.predictions = {}
         self.finalized = False
         self.scores, _, self.covariates, self.y, _ = dataset.part("train")
+        self.expert_names = list(getattr(dataset, "panel", []))
+        if len(self.expert_names) != self.scores.shape[1]:
+            self.expert_names = [
+                f"Expert{index + 1}" for index in range(self.scores.shape[1])]
         self.folds = list(KFold(3, shuffle=True, random_state=seed).split(self.y))
         self.covariate_oof = self._fit_covariate_oof()
         baseline = self.evaluate(reason="Required Stage 2 baseline", **self.BASELINE)
@@ -145,7 +149,8 @@ class TrainingCVEvaluator:
         for score_index in range(self.scores.shape[1]):
             for pc_index in range(self.covariates.shape[1] - 2):
                 interaction = self.scores[:, score_index] * self.covariates[:, pc_index + 2]
-                pc_interactions[f"score{score_index + 1}_by_pc{pc_index + 1}"] = (
+                expert_name = self.expert_names[score_index]
+                pc_interactions[f"{expert_name}_by_PC{pc_index + 1}"] = (
                     _correlation(residual, interaction))
         top_interactions = sorted(
             pc_interactions.items(), key=lambda item: abs(item[1]), reverse=True)[:5]
@@ -265,27 +270,35 @@ class TrainingCVEvaluator:
         val_scores, _, val_covariates, val_y, _ = self.d.part("val")
         test_scores, _, test_covariates, _, test_iids = self.d.part("test")
 
-        final_models = {}
-        confirmation = {}
-        for key in dict.fromkeys([self.baseline_name, name]):
-            self.fit_count += 1
-            model = FrozenMoE(self.records[key]["config"]).fit(
-                train_scores, train_covariates, train_y)
-            val_prediction = model.predict(val_scores, val_covariates)
-            confirmation[key] = {
-                "validation_mse": float(np.mean((val_y - val_prediction) ** 2)),
+        self.fit_count += 1
+        baseline_model = FrozenMoE(self.records[self.baseline_name]["config"]).fit(
+            train_scores, train_covariates, train_y)
+        baseline_val = baseline_model.predict(val_scores, val_covariates)
+        self.fit_count += 1
+        proposed_model = FrozenMoE(self.records[name]["config"]).fit(
+            train_scores, train_covariates, train_y)
+        proposed_val = proposed_model.predict(val_scores, val_covariates)
+        confirmation = {
+            "stage2_baseline": {
+                "validation_mse": float(np.mean((val_y - baseline_val) ** 2)),
                 "validation_incremental_r2": float(
-                    incremental_r2(val_y, val_prediction, val_covariates)),
-            }
-            final_models[key] = model
+                    incremental_r2(val_y, baseline_val, val_covariates)),
+            },
+            "proposed_candidate": {
+                "name": name,
+                "validation_mse": float(np.mean((val_y - proposed_val) ** 2)),
+                "validation_incremental_r2": float(
+                    incremental_r2(val_y, proposed_val, val_covariates)),
+            },
+        }
 
-        selected = (name if confirmation[name]["validation_mse"]
-                    <= confirmation[self.baseline_name]["validation_mse"]
+        selected = (name if confirmation["proposed_candidate"]["validation_mse"]
+                    <= confirmation["stage2_baseline"]["validation_mse"]
                     else self.baseline_name)
         predictions = {
-            "stage2_moe": final_models[self.baseline_name].predict(
+            "stage2_moe": baseline_model.predict(test_scores, test_covariates),
+            "selected": (proposed_model if selected == name else baseline_model).predict(
                 test_scores, test_covariates),
-            "selected": final_models[selected].predict(test_scores, test_covariates),
         }
         for label, values in predictions.items():
             if not np.isfinite(values).all():

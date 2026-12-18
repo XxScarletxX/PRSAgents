@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -8,6 +9,7 @@ import pandas as pd
 
 import stages.stage3.cv_tools as cv_tools
 from stages.stage3.fixed_search import run_fixed_search
+from stages.stage3.qwen_prs_agent import run_agent
 
 
 class FakeDataset:
@@ -48,6 +50,36 @@ class FakeMoE:
     def predict(self, scores, covariates):
         return (self.mixing(covariates) * self._expert_basis(scores)
                 * self.gamma).sum(axis=1)
+
+
+class FakeToolCall:
+    def __init__(self, name, arguments):
+        self.function = SimpleNamespace(name=name, arguments=arguments)
+
+
+class FakeMessage:
+    def __init__(self, calls=None, content=""):
+        self.role = "assistant"
+        self.content = content
+        self.tool_calls = calls or []
+
+    def model_dump(self, exclude_none=True):
+        return {"role": self.role, "content": self.content,
+                "tool_calls": [
+                    {"function": {"name": call.function.name,
+                                  "arguments": call.function.arguments}}
+                    for call in self.tool_calls
+                ]}
+
+
+class FakeClient:
+    def __init__(self, messages):
+        self.messages = list(messages)
+        self.calls = []
+
+    def chat(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(message=self.messages.pop(0))
 
 
 class TrainingCVEvaluatorTests(unittest.TestCase):
@@ -105,6 +137,16 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 evaluator.finalize(candidate["name"], output)
 
+    def test_baseline_selection_still_runs_two_confirmation_fits(self):
+        evaluator = cv_tools.TrainingCVEvaluator(FakeDataset(), budget=1, seed=7)
+        with tempfile.TemporaryDirectory() as output:
+            result = evaluator.finalize(evaluator.baseline_name, output)
+
+        self.assertEqual(evaluator.fit_count, 5)
+        self.assertEqual(result["selected"], evaluator.baseline_name)
+        self.assertIn("stage2_baseline", result["confirmation"])
+        self.assertIn("proposed_candidate", result["confirmation"])
+
     def test_fixed_search_records_shared_space_and_stays_within_budget(self):
         with tempfile.TemporaryDirectory() as output:
             result = run_fixed_search(FakeDataset(), output, budget=3, seed=9)
@@ -116,6 +158,40 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
             self.assertEqual(len(metadata["candidate_space"]), 64)
             self.assertEqual(len(metadata["evaluation_order"]), 3)
             self.assertTrue((Path(output) / "selected_predictions.csv").exists())
+
+    def test_qwen_uses_registered_cv_tools_and_fixed_model_settings(self):
+        candidate_name = "pc2_l20.1_quadratic_power"
+        client = FakeClient([
+            FakeMessage([FakeToolCall("read_experiment_history", {})]),
+            FakeMessage([FakeToolCall("evaluate_variant", {
+                "n_pc": 2, "l2_gate": 0.1, "gate": "quadratic",
+                "expert": "power", "hypothesis": "Check for nonlinear PC gating."})]),
+            FakeMessage([FakeToolCall("diagnose_candidate", {"name": candidate_name})]),
+            FakeMessage([FakeToolCall("select_variant", {
+                "name": candidate_name,
+                "reason": "Its out-of-fold MSE is lower than the baseline."})]),
+        ])
+        with patch.object(cv_tools, "MoEPRS", FakeMoE), tempfile.TemporaryDirectory() as output:
+            result = run_agent(FakeDataset(), output, budget=2, max_turns=4,
+                               seed=7, client=client)
+
+        self.assertEqual(result["proposed"], candidate_name)
+        self.assertEqual(len(client.calls), 4)
+        for call in client.calls:
+            self.assertFalse(call["think"])
+            self.assertEqual(call["options"]["temperature"], 0)
+            self.assertEqual(
+                {tool.__name__ for tool in call["tools"]},
+                {"evaluate_variant", "diagnose_candidate",
+                 "read_experiment_history", "select_variant"})
+
+    def test_qwen_falls_back_to_baseline_when_no_selection_is_made(self):
+        client = FakeClient([FakeMessage(content="I need more time.")])
+        with patch.object(cv_tools, "MoEPRS", FakeMoE), tempfile.TemporaryDirectory() as output:
+            result = run_agent(FakeDataset(), output, budget=1, max_turns=1,
+                               seed=7, client=client)
+
+        self.assertEqual(result["selected"], result["proposed"])
 
 
 if __name__ == "__main__":
