@@ -100,6 +100,11 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
         self.assertEqual(len(baseline["diagnostics"]["ancestry_region_metrics"]), 3)
         self.assertLessEqual(
             len(baseline["diagnostics"]["top_residual_score_pc_associations"]), 5)
+        fold_gate_means = baseline["diagnostics"]["fold_gate_weight_means"]
+        self.assertEqual(set(fold_gate_means), {"fold_1", "fold_2", "fold_3"})
+        self.assertTrue(all(
+            set(expert_weights) == set(evaluator.expert_names)
+            for expert_weights in fold_gate_means.values()))
 
     def test_cached_candidate_does_not_consume_budget(self):
         evaluator = cv_tools.TrainingCVEvaluator(FakeDataset(), budget=2, seed=7)

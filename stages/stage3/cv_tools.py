@@ -163,7 +163,17 @@ class TrainingCVEvaluator:
             "residual_genetic_squared_correlation": _correlation(
                 residual, genetic_score ** 2),
             "ancestry_region_metrics": ancestry_regions,
-            "fold_gate_weight_means": gate_weights.mean(axis=1).tolist(),
+            "fold_gate_weight_means": {
+                f"fold_{fold_index + 1}": {
+                    expert_name: float(gate_weights[fold_index, expert_index])
+                    for expert_index, expert_name in enumerate(self.expert_names)
+                }
+                for fold_index in range(gate_weights.shape[0])
+            },
+            "mean_gate_weight_by_expert": {
+                expert_name: float(gate_weights[:, expert_index].mean())
+                for expert_index, expert_name in enumerate(self.expert_names)
+            },
         }
 
     def evaluate(self, n_pc=10, l2_gate=0.01, gate="linear", expert="linear", reason=""):
