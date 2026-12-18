@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -192,6 +193,35 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
                                seed=7, client=client)
 
         self.assertEqual(result["selected"], result["proposed"])
+
+    def test_qwen_rejects_candidate_with_negative_paired_oof_gain(self):
+        candidate_name = "pc10_l20.01_linear_power"
+
+        class WorsePowerMoE(FakeMoE):
+            def fit(self, scores, covariates, y):
+                scale = 0.00001 if self.config.get("expert") == "power" else 0.2
+                self.gamma = np.full(scores.shape[1], scale)
+                return self
+
+        client = FakeClient([
+            FakeMessage([FakeToolCall("evaluate_variant", {
+                "n_pc": 10, "l2_gate": 0.01, "gate": "linear",
+                "expert": "power", "hypothesis": "Probe a nonlinear expert response."})]),
+            FakeMessage([FakeToolCall("select_variant", {
+                "name": candidate_name,
+                "reason": "Claimed improvement despite its measured score."})]),
+            FakeMessage([FakeToolCall("select_variant", {
+                "name": "pc10_l20.01_linear_linear",
+                "reason": "No candidate improved over Stage 2 on OOF MSE."})]),
+        ])
+        with patch.object(cv_tools, "MoEPRS", WorsePowerMoE), tempfile.TemporaryDirectory() as output:
+            result = run_agent(FakeDataset(), output, budget=2, max_turns=3,
+                               seed=7, client=client)
+            trace = json.loads((Path(output) / "trace.json").read_text())
+
+        self.assertEqual(result["selected"], "pc10_l20.01_linear_linear")
+        self.assertIn("not better than Stage 2 baseline OOF MSE",
+                      trace["messages"][5]["content"])
 
 
 if __name__ == "__main__":

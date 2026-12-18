@@ -79,6 +79,13 @@ def run_agent(dataset, out, model="qwen3:8b", model_digest=None, budget=12,
             raise RuntimeError("A candidate has already been selected")
         if name not in evaluator.predictions:
             raise ValueError("Select an evaluated successful candidate")
+        candidate = evaluator.records[name]
+        if not candidate["eligible_for_selection"]:
+            baseline_mse = evaluator.records[evaluator.baseline_name]["oof_mse"]
+            raise ValueError(
+                f"Candidate OOF MSE {candidate['oof_mse']:.8f} is not better than "
+                f"Stage 2 baseline OOF MSE {baseline_mse:.8f}; select Stage 2 or "
+                "another candidate with positive paired OOF MSE gain.")
         if not reason.strip():
             raise ValueError("Explain the evidence supporting this selection")
         selected = {"name": name, "reason": reason}
@@ -104,8 +111,10 @@ def run_agent(dataset, out, model="qwen3:8b", model_digest=None, budget=12,
                 "The softmax gate uses PCs only; age, sex, and PCs remain global "
                 "covariate effects. Source PRS weights remain fixed. State a "
                 "testable hypothesis before each evaluation, use diagnostics and "
-                "history, and select only an evaluated candidate. Positive paired "
-                "MSE gain versus Stage 2 favors a candidate. Residual-PC correlation "
+                "history, and select only an evaluated candidate. A non-baseline "
+                "candidate must have positive paired OOF MSE gain; otherwise retain "
+                "Stage 2. Never claim improvement if the returned paired gain is "
+                "negative. Residual-PC correlation "
                 "alone does not demonstrate a gate defect; check score-by-PC "
                 "associations and ancestry-region performance. Residual curvature "
                 "against genetic score can motivate the permitted expert power "
@@ -207,6 +216,9 @@ def run_agent(dataset, out, model="qwen3:8b", model_digest=None, budget=12,
             "gate": list(GATE_FAMILIES),
             "expert": list(EXPERT_FAMILIES),
         },
+        "selection_rule": (
+            "Qwen may select Stage 2 or a candidate with positive paired OOF MSE gain; "
+            "validation is used once to fall back if candidate MSE is worse"),
         "evaluation_protocol": "three-fold OOF within training; one validation confirmation",
         "selection_events": selection_events,
         "confirmation": result,

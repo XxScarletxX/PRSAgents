@@ -226,6 +226,8 @@ class TrainingCVEvaluator:
                 "oof_mse": frozen_mse,
                 "covariate_oof_mse": covariate_mse,
                 "paired_mse_gain": float(paired_gain.mean()),
+                "eligible_for_selection": bool(
+                    config == self.BASELINE or paired_gain.mean() > 0),
                 "conditional_gain_se": float(
                     paired_gain.std(ddof=1) / np.sqrt(len(paired_gain))),
                 "diagnostics": self._diagnostics(

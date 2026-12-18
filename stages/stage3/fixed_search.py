@@ -45,7 +45,8 @@ def run_fixed_search(dataset, out, budget=12, seed=0):
             **config, reason=f"Seeded random order (seed={seed})")
         evaluation_order.append(record["name"])
 
-    successful = [record for record in evaluator.records.values() if record["ok"]]
+    successful = [record for record in evaluator.records.values()
+                  if record["ok"] and record["eligible_for_selection"]]
     proposed = min(successful, key=lambda record: record["oof_mse"])
     result = evaluator.finalize(proposed["name"], out)
 
@@ -58,7 +59,9 @@ def run_fixed_search(dataset, out, budget=12, seed=0):
         "fit_attempts": evaluator.fit_count,
         "evaluation_order": evaluation_order,
         "candidate_space": candidate_space,
-        "selection_rule": "minimum pooled out-of-fold MSE; then one validation confirmation",
+        "selection_rule": (
+            "among Stage 2 and candidates with positive paired OOF MSE gain, "
+            "choose minimum pooled OOF MSE; then one validation confirmation"),
         "confirmation_rule": result["confirmation_rule"],
         "selected": result["selected"],
         "wall_seconds": time.monotonic() - started,
