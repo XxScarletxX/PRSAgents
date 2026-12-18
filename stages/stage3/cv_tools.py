@@ -18,6 +18,7 @@ PC_COUNTS = (2, 3, 5, 10)
 GATE_PENALTIES = (0.001, 0.01, 0.1, 1.0)
 GATE_FAMILIES = ("linear", "quadratic")
 EXPERT_FAMILIES = ("linear", "power")
+MAX_CANDIDATE_EVALUATIONS = 12
 
 
 def _correlation(left, right):
@@ -77,8 +78,9 @@ class TrainingCVEvaluator:
     }
 
     def __init__(self, dataset, budget=12, seed=0):
-        if budget < 1:
-            raise ValueError("Budget must be positive")
+        if not 1 <= budget <= MAX_CANDIDATE_EVALUATIONS:
+            raise ValueError(
+                f"Budget must be between 1 and {MAX_CANDIDATE_EVALUATIONS}")
         self.d = dataset
         self.budget = budget
         self.seed = seed

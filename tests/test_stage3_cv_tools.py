@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 import stages.stage3.cv_tools as cv_tools
+from stages.stage3.fixed_search import run_fixed_search
 
 
 class FakeDataset:
@@ -85,6 +86,10 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             evaluator.evaluate(n_pc=3, l2_gate=0.1)
 
+    def test_budget_cannot_exceed_assignment_limit(self):
+        with self.assertRaises(ValueError):
+            cv_tools.TrainingCVEvaluator(FakeDataset(), budget=13)
+
     def test_finalize_confirms_once_and_exports_test_predictions(self):
         evaluator = cv_tools.TrainingCVEvaluator(FakeDataset(), budget=2, seed=7)
         candidate = evaluator.evaluate(n_pc=2, l2_gate=0.1)
@@ -99,6 +104,18 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
             self.assertTrue(np.isfinite(selected["prediction"]).all())
             with self.assertRaises(RuntimeError):
                 evaluator.finalize(candidate["name"], output)
+
+    def test_fixed_search_records_shared_space_and_stays_within_budget(self):
+        with tempfile.TemporaryDirectory() as output:
+            result = run_fixed_search(FakeDataset(), output, budget=3, seed=9)
+            metadata = pd.read_json(Path(output) / "search_metadata.json",
+                                    typ="series")
+
+            self.assertEqual(result["candidate_evaluations"], 3)
+            self.assertEqual(metadata["candidate_evaluations_used"], 3)
+            self.assertEqual(len(metadata["candidate_space"]), 64)
+            self.assertEqual(len(metadata["evaluation_order"]), 3)
+            self.assertTrue((Path(output) / "selected_predictions.csv").exists())
 
 
 if __name__ == "__main__":
