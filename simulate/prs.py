@@ -18,6 +18,107 @@ def summary_stats(Xs, y):
     return beta_marg, R, n
 
 
+def my_viprs(beta_marg, R, n, block_of_snp=None,
+             h2=0.5, pi=0.01, n_iter=120, tol=1e-7,
+             max_iter=None):
+    """Return posterior mean SNP effects: gamma * mean_beta."""
+    beta_marg = np.asarray(beta_marg, dtype=float)
+    R = np.asarray(R, dtype=float)
+    m = len(beta_marg)
+
+    if not 0 < h2 < 1:
+        raise ValueError("h2 must be between 0 and 1.")
+    if not 0 < pi < 1:
+        raise ValueError("pi must be between 0 and 1.")
+    if n <= 0 or R.shape != (m, m):
+        raise ValueError("n must be positive and R must have shape (m, m).")
+
+    # Without block labels, treat all SNPs as one block.
+    if block_of_snp is None:
+        block_of_snp = np.zeros(m, dtype=int)
+    else:
+        block_of_snp = np.asarray(block_of_snp)
+
+    if block_of_snp.shape != (m,):
+        raise ValueError("block_of_snp must have one entry per SNP.")
+
+    groups = [
+        np.flatnonzero(block_of_snp == block_id)
+        for block_id in np.unique(block_of_snp)
+    ]
+    ld_blocks = [R[np.ix_(indices, indices)] for indices in groups]
+
+    # Initialization following the provided implementation.
+    # precision_epsilon = 1.0 / (1.0 - h2)
+    precision_epsilon = 1.0 
+    variance_beta_hyper = h2 / (m * pi)
+    # precision_beta_hyper = 1.0 / variance_beta_hyper
+    precision_beta_hyper = 1.0 / (0.5/m)
+
+    mean_beta = np.zeros(m)
+    gamma = np.full(m, pi)
+    # precision_beta_j = np.empty(m)
+    precision_beta_j = np.zeros(m)
+    posterior_mean = gamma * mean_beta
+
+    iterations = n_iter if max_iter is None else max_iter
+
+    for iteration in range(iterations):
+        previous_mean = posterior_mean.copy()
+
+        # Variational E-step: sweep through all blocks.
+        for indices, R_block in zip(groups, ld_blocks):
+            for local_i, i in enumerate(indices):
+                precision_beta_j[i] = (
+                    n * R_block[local_i, local_i] * precision_epsilon
+                    + precision_beta_hyper
+                )
+
+                # Sum LD-weighted effects of other SNPs in this block.
+                ld_sum = (
+                    R_block[local_i] @ posterior_mean[indices]
+                    - R_block[local_i, local_i] * posterior_mean[i]
+                )
+
+                mean_beta[i] = (
+                    n * precision_epsilon / precision_beta_j[i]
+                    * (beta_marg[i] - ld_sum)
+                )
+
+                u_i = (
+                    np.log(pi / (1.0 - pi))
+                    + 0.5 * np.log(
+                        precision_beta_hyper / precision_beta_j[i]
+                    )
+                    + 0.5 * precision_beta_j[i] * mean_beta[i] ** 2
+                )
+
+                # Bound the logit to avoid exponential overflow.
+                u_i = np.clip(u_i, -30.0, 30.0)
+                gamma[i] = 1.0 / (1.0 + np.exp(-u_i))
+
+                # Immediately available to subsequent SNP updates.
+                posterior_mean[i] = gamma[i] * mean_beta[i]
+
+        # M-step: shared hyperparameters use all SNPs.
+        variance_beta_hyper = (
+            np.sum(gamma * (mean_beta**2 + 1.0 / precision_beta_j))
+            / np.sum(gamma)
+        )
+        variance_beta_hyper = max(float(variance_beta_hyper), 1e-8)
+        precision_beta_hyper = 1.0 / variance_beta_hyper
+        pi = float(np.clip(gamma.mean(), 1e-4, 0.5))
+
+        if np.max(np.abs(posterior_mean - previous_mean)) < tol:
+            break
+
+    return posterior_mean
+
+
+
+
+
+
 def viprs(beta_marg, R, n, block_of_snp=None, h2=0.5, pi=0.01,
           n_iter=120, tol=1e-7):
     """Mean-field variational inference for a spike-and-slab PRS.

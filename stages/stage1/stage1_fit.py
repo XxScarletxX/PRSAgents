@@ -10,25 +10,37 @@ check the data supports the exercise, and as a fallback.
 import os, sys
 import numpy as np, pandas as pd
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from simulate.prs import viprs
+# Add the project root (above stages/stage1) for direct script execution.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from simulate.prs import viprs, my_viprs
 from models import incremental_r2
 from harness import Dataset
 
 SOURCES = ["EUR", "AFR", "EAS", "SAS", "AMR"]
 
 
-def fit_sources(d, h2=0.6):
+#h2 = 0.6 is the default heritability used in the simulation
+
+######### modify the code below to use your own VIPRS implementation instead of the one
+def fit_sources(d, h2=0.6, use_my_viprs=True):
     """One PRS per ancestry, from that ancestry's summary statistics and LD.
 
     The ten LD blocks are unlinked by construction, so the variational sweep
     runs within each block against that block's 100 x 100 submatrix. Entries
     between blocks in the supplied matrices are sampling noise, not linkage.
     """
-    W = {}
+    W = {} # W is a dictionary mapping each discovery ancestry to its fitted SNP weights:
+    # so 5 key value pairs
+
     for pop in SOURCES:
         s = d.sumstats(pop)
-        W[pop] = viprs(s["beta"], d.ld(pop), s["n"],
+        if use_my_viprs == True:
+            # Use your own VIPRS implementation
+            W[pop] = my_viprs(s["beta"], d.ld(pop), s["n"],
+                              block_of_snp=s["block_of_snp"], h2=h2)
+        else:
+            # Use the reference VIPRS implementation        
+            W[pop] = viprs(s["beta"], d.ld(pop), s["n"],
                        block_of_snp=s["block_of_snp"], h2=h2)
     return W
 
@@ -53,7 +65,7 @@ if __name__ == "__main__":
     ap.add_argument("--replicate", type=int, default=0)
     a = ap.parse_args()
     d = Dataset(a.scenario, a.replicate)
-    W = fit_sources(d)
+    W = fit_sources(d, use_my_viprs=True)  # set to False to use the reference VIPRS implementation
     tab = transfer_table(d, W)
     pd.set_option("display.width", 160)
     print(f"Stage 1, {d.scenario} replicate {d.replicate}")
