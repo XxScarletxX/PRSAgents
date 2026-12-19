@@ -62,7 +62,11 @@ def run(data, out, scores=None, train_size=None, replicate=0):
                          {'ridge__alpha': np.logspace(1, 5, 5)},
                          scoring='neg_mean_squared_error', cv=cv)
     ridge.fit(np.column_stack([C, dosage]), y)
-    moe = MoEPRS(n_pc=10, l2_gate=0.01).fit(S, C, y)
+    moe_score_scaler = StandardScaler().fit(S)
+    moe_covariate_scaler = StandardScaler().fit(C)
+    S_scaled = moe_score_scaler.transform(S)
+    C_scaled = moe_covariate_scaler.transform(C)
+    moe = MoEPRS(n_pc=10, l2_gate=0.01).fit(S_scaled, C_scaled, y)
     pd.DataFrame({'iteration': np.arange(len(moe.loglik_history_)),
                   'training_log_likelihood': moe.loglik_history_}).to_csv(out/'moe_training_loglik.csv', index=False)
     (out/'stage2_config.json').write_text(json.dumps({
@@ -70,12 +74,16 @@ def run(data, out, scores=None, train_size=None, replicate=0):
         'n_pc': 10, 'l2_gate': 0.01, 'n_em': moe.n_em, 'seed': moe.seed,
         'n_iter': moe.n_iter_, 'shared_residual_variance': moe.sigma2,
         'experts': d.panel, 'n_train': len(y),
+        'preprocessing': 'StandardScaler fit on full Stage 2 training split; scores and covariates scaled separately',
+        'gate': 'linear', 'expert': 'linear',
     }, indent=2) + '\n')
     models = {
         'best_single': lambda s, c, x: single.predict(np.column_stack([c, s[:, best_k]])),
         'multiprs': lambda s, c, x: stack.predict(np.column_stack([c, s])),
         'genotype_ridge': lambda s, c, x: ridge.predict(np.column_stack([c, x])),
-        'stage2_moe': lambda s, c, x: moe.predict(s, c),
+        'stage2_moe': lambda s, c, x: moe.predict(
+            moe_score_scaler.transform(s),
+            moe_covariate_scaler.transform(c)),
     }
     Sv, _, Cv, yv, iv = d.part('val')
     St, _, Ct, _, it = d.part('test')
