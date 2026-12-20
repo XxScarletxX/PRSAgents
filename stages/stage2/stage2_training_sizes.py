@@ -16,6 +16,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", nargs="?", default="data/shared_effects")
     parser.add_argument("--replicate", type=int, default=0)
+    parser.add_argument(
+        "--scores",
+        help="Stage 1 target_scores.csv for this replicate"
+    )
     parser.add_argument("--out", default="outputs/stage2_training_sizes")
     parser.add_argument("--figures", default="outputs/stage2_figures",
                         help="Directory for generated learning-curve figures")
@@ -29,7 +33,7 @@ def main() -> None:
     rows = []
     for train_size in TRAINING_SIZES:
         size_dir = output_dir / f"n{train_size}"
-        run(args.data, size_dir, scores=None,
+        run(args.data, size_dir, scores=args.scores,
             train_size=train_size, replicate=args.replicate)
         metrics = pd.read_csv(size_dir / "validation_metrics.csv")
         metrics["train_size"] = train_size

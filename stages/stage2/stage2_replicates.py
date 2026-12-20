@@ -34,6 +34,11 @@ def main() -> None:
     parser.add_argument("data", nargs="?", default="data/shared_effects")
     parser.add_argument("--replicates", default="0-9",
                         help="Replicate range in the form START-END")
+    parser.add_argument(
+        "--scores-root",
+        type=Path,
+        help="Stage 1 folder containing replicate_N/target_scores.csv"
+    )
     parser.add_argument("--out", default="outputs/stage2_replicates")
     parser.add_argument("--figures", default="outputs/stage2_figures")
     args = parser.parse_args()
@@ -49,8 +54,26 @@ def main() -> None:
     rows = []
     for replicate in replicates:
         replicate_dir = output_dir / f"rep{replicate}"
-        run(args.data, replicate_dir, scores=None,
-            train_size=None, replicate=replicate)
+
+        scores = None
+        if args.scores_root is not None:
+            scores = (
+                args.scores_root
+                / f"replicate_{replicate}"
+                / "target_scores.csv"
+            )
+            if not scores.is_file():
+                raise FileNotFoundError(
+                    f"Missing Stage 1 scores: {scores}"
+                )
+
+        run(
+            args.data,
+            replicate_dir,
+            scores=str(scores) if scores else None,
+            train_size=None,
+            replicate=replicate
+        )
         metrics = pd.read_csv(replicate_dir / "validation_metrics.csv")
         metrics["replicate"] = replicate
         rows.append(metrics)
