@@ -4,8 +4,14 @@
 """
 import argparse
 from pathlib import Path
+import sys
 import numpy as np
 import pandas as pd
+
+# Add the project root for direct script execution.
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from harness import Dataset
 from stages.stage1.stage1_fit import fit_sources, transfer_table, SOURCES
 
@@ -13,7 +19,7 @@ from stages.stage1.stage1_fit import fit_sources, transfer_table, SOURCES
 def main(scenario, replicate, out):
     out = Path(out); out.mkdir(parents=True, exist_ok=True)
     d = Dataset(scenario, replicate)
-    weights = fit_sources(d)
+    weights = fit_sources(d, use_my_viprs=True)  # Use your own VIPRS implementation
     transfer_table(d, weights).to_csv(out / "transfer_matrix.csv")
 
     # Score the target cohort. Standardisation is learned on TRAINING
@@ -42,3 +48,11 @@ if __name__ == "__main__":
     ap.add_argument("--replicate", type=int, default=0)
     ap.add_argument("--out", default="outputs/stage1_demo")
     a = ap.parse_args(); main(a.scenario, a.replicate, a.out)
+
+    # The first reads your command-line arguments, second part passes into main function. 
+
+
+
+
+
+# def main(scenario, replicate, out): in fitstage1.py needs to be ran 40 times total giving VIPRS 200 models
