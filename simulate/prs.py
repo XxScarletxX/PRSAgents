@@ -49,11 +49,11 @@ def my_viprs(beta_marg, R, n, block_of_snp=None,
     ld_blocks = [R[np.ix_(indices, indices)] for indices in groups]
 
     # Initialization following the provided implementation.
-    # precision_epsilon = 1.0 / (1.0 - h2)
-    precision_epsilon = 1.0 
+    precision_epsilon = 1.0 / (1.0 - h2)
+    # precision_epsilon = 1.0 
     variance_beta_hyper = h2 / (m * pi)
-    # precision_beta_hyper = 1.0 / variance_beta_hyper
-    precision_beta_hyper = 1.0 / (0.5/m)
+    precision_beta_hyper = 1.0 / variance_beta_hyper
+    # precision_beta_hyper = 1.0 / (0.5/m)
 
     mean_beta = np.zeros(m)
     gamma = np.full(m, pi)
@@ -113,11 +113,6 @@ def my_viprs(beta_marg, R, n, block_of_snp=None,
             break
 
     return posterior_mean
-
-
-
-
-
 
 def viprs(beta_marg, R, n, block_of_snp=None, h2=0.5, pi=0.01,
           n_iter=120, tol=1e-7):
