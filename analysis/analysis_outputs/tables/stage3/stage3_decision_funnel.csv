@@ -1,9 +1,0 @@
-controller,step,label,count,runs,percent_of_runs
-fixed,started,All completed runs,40,40,100.0
-fixed,evaluated_alternative,Evaluated alternative,40,40,100.0
-fixed,proposed_alternative,Proposed alternative,20,40,50.0
-fixed,retained_alternative,Retained after validation,6,40,15.0
-qwen,started,All completed runs,40,40,100.0
-qwen,evaluated_alternative,Evaluated alternative,34,40,85.0
-qwen,proposed_alternative,Proposed alternative,4,40,10.0
-qwen,retained_alternative,Retained after validation,2,40,5.0
