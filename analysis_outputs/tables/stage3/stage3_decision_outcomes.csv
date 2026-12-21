@@ -1,0 +1,8 @@
+controller,decision_outcome,run_count
+fixed,New proposal rejected at validation,14
+fixed,Retained Stage 2 without validation rejection,20
+fixed,Retained new configuration,6
+qwen,Controller fallback,14
+qwen,New proposal rejected at validation,2
+qwen,Retained Stage 2 without validation rejection,22
+qwen,Retained new configuration,2
