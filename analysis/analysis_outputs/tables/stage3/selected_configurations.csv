@@ -1,0 +1,16 @@
+scenario,controller,selected,count
+ancestry_dependent,fixed,pc10_l20.01_linear_linear,9
+ancestry_dependent,fixed,pc5_l20.001_linear_power,1
+ancestry_dependent,qwen,pc10_l20.01_linear_linear,9
+ancestry_dependent,qwen,pc5_l20.01_linear_power,1
+locus_varying,fixed,pc10_l20.01_linear_linear,8
+locus_varying,fixed,pc5_l20.001_linear_power,2
+locus_varying,qwen,pc10_l20.01_linear_linear,9
+locus_varying,qwen,pc5_l20.01_linear_power,1
+nonlinear_link,fixed,pc10_l20.01_linear_linear,8
+nonlinear_link,fixed,pc2_l20.01_quadratic_power,1
+nonlinear_link,fixed,pc5_l21_linear_linear,1
+nonlinear_link,qwen,pc10_l20.01_linear_linear,10
+shared_effects,fixed,pc10_l20.01_linear_linear,9
+shared_effects,fixed,pc5_l20.001_linear_power,1
+shared_effects,qwen,pc10_l20.01_linear_linear,10
