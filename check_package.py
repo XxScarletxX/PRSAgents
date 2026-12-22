@@ -27,7 +27,12 @@ def main(root, full=False):
         sys.exit(f"Python 3.10 or newer required, found {sys.version.split()[0]}")
 
     manifest = json.loads((root / "manifest.json").read_text())
-    for item in manifest["files"]:
+    # Source files may be edited or checked out with Windows line endings.
+    # Verify released inputs only, including with older full-package manifests.
+    data_files = [item for item in manifest["files"]
+                  if Path(item["path"]).parts[0] == "data"]
+    assert data_files, "No data files listed in manifest.json"
+    for item in data_files:
         path = root / item["path"]
         assert path.is_file(), path
         assert path.stat().st_size == item["bytes"], path
@@ -82,7 +87,7 @@ def main(root, full=False):
 
     print(f"PASS: {len(SCENARIOS)} scenarios x 10 replicates = {total} datasets; "
           "shapes, fixed splits and withheld test labels verified")
-    print(f"PASS: {len(manifest['files'])} manifest files"
+    print(f"PASS: {len(data_files)} manifest data files"
           + (" with SHA256 checks" if full else " checked"))
 
 

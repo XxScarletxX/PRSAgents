@@ -232,7 +232,7 @@ def summary_dir(args, part: str, scenario: str | None = None) -> Path:
     elif part == "stage2_replicates":
         if all_reps:
             return path_for(args, "stage2_replicates", scenario)
-    elif part in ("stage2_learning_summary", "stage3_summary"):
+    elif part in ("stage2_learning_summary", "stage3_summary", "stage3_full_summary"):
         if full_study:
             return path_for(args, part)
     slug = "_".join(args.scenarios) + "__" + "_".join(map(str, args.replicates))
@@ -396,6 +396,18 @@ def summarize_learning_curves(args) -> None:
     log(f"[SUMMARY] Stage 2 learning curves: {folder}")
 
 
+def check_comparators(args, base):
+    for folder, filename in (("qwen", "trace.json"), ("fixed", "search_metadata.json")):
+        meta = json.loads((base / folder / filename).read_text(encoding="utf-8"))
+        if meta["seed"] != args.seed or meta.get("candidate_budget", meta.get("budget")) != 12:
+            raise ValueError(f"Seed or budget mismatch in {base / folder}")
+        if folder == "fixed" and meta["candidate_evaluations_used"] != 12:
+            raise ValueError(f"Incomplete fixed search in {base}")
+        if folder == "qwen" and (meta["model"] != args.model or
+                (args.model_digest and meta["model_digest"] != args.model_digest)):
+            raise ValueError(f"Original Qwen model mismatch in {base}")
+
+
 def stage3(args) -> None:
     log("\n========== STAGE 3: QWEN VS FIXED SEARCH ==========")
     if not args.dry_run:
@@ -426,6 +438,22 @@ def stage3(args) -> None:
         for rep in args.replicates:
             scores = ensure_scores(args, scenario, rep)
             base = path_for(args, "stage3", scenario, f"replicate_{rep}")
+            if args.full_budget:
+                if not args.dry_run:
+                    check_comparators(args, base)
+                out = base / "qwen_full"
+                cmd = ["--data", f"data/{scenario}", "--replicate", str(rep),
+                       "--scores", str(scores), "--model", args.model,
+                       "--model-digest", args.model_digest or "unknown",
+                       "--seed", str(args.seed), "--max-turns", str(args.max_turns),
+                       "--out", str(out)]
+                run_task(args, f"Stage 3 full-budget Qwen: {scenario} rep {rep}",
+                         "stages.stage3.qwen_full", cmd, out,
+                         [out / f for f in ("cv_results.json", "candidate_results.json",
+                          "trace.json", "selected_predictions.csv", "stage2_moe_predictions.csv")],
+                         [ROOT / f for f in STAGE3_FILES] + [scores, ROOT / "stages/stage3/qwen_full.py"],
+                         {"stage": "stage3_full"}, check_predictions=True, validate_agent=True)
+                continue
             qwen = base / "qwen"
             cmd = ["--project", ".", "--data", f"data/{scenario}",
                    "--replicate", str(rep), "--scores", str(scores),
@@ -461,18 +489,54 @@ def stage3(args) -> None:
     log("Stage 3 complete.")
 
 
-def summarize_stage3(args) -> None:
+def paired_summary(raw):
+    """Pair validation scores within each replicate. Positive gains favor the candidate."""
     import numpy as np
     import pandas as pd
-    from scripts.aggregate_stage3 import paired_summary
+
+    scores = raw.pivot(index=["scenario", "replicate"], columns="method",
+                       values=["validation_incremental_r2", "validation_mse"])
+    if not np.isfinite(scores.to_numpy()).all():
+        raise ValueError("Missing or non-finite Stage 3 validation metrics")
+    r2, mse = scores["validation_incremental_r2"], scores["validation_mse"]
+    comparisons = [("stage2_moe", "qwen_agent"), ("stage2_moe", "fixed_search"),
+                   ("fixed_search", "qwen_agent")]
+    if "qwen_full" in r2:
+        comparisons.extend((base, "qwen_full") for base in
+                           ("stage2_moe", "fixed_search", "qwen_agent"))
+    paired = pd.concat([
+        pd.DataFrame({"baseline": base, "candidate": candidate,
+                      "r2_gain": r2[candidate] - r2[base],
+                      "mse_gain": mse[base] - mse[candidate]})
+        for base, candidate in comparisons
+    ]).reset_index()
+    summary = paired.groupby(["scenario", "baseline", "candidate"], as_index=False).agg(
+        n_pairs=("replicate", "size"),
+        mean_r2_gain=("r2_gain", "mean"), se_r2_gain=("r2_gain", "sem"),
+        mean_mse_gain=("mse_gain", "mean"), se_mse_gain=("mse_gain", "sem"))
+    return paired, summary
+
+
+def summarize_stage3(args) -> None:
+    import pandas as pd
     rows = []
     for scenario in args.scenarios:
         for rep in args.replicates:
             baseline = None
-            for folder_name, method in (("qwen", "qwen_agent"), ("fixed", "fixed_search")):
+            methods = [("qwen", "qwen_agent"), ("fixed", "fixed_search")]
+            if args.full_budget:
+                check_comparators(args, path_for(args, "stage3", scenario, f"replicate_{rep}"))
+                methods.append(("qwen_full", "qwen_full"))
+            for folder_name, method in methods:
                 path = path_for(args, "stage3", scenario, f"replicate_{rep}",
                                 folder_name, "cv_results.json")
                 result = json.loads(path.read_text(encoding="utf-8"))
+                if method == "qwen_full":
+                    trace = json.loads(path.with_name("trace.json").read_text(encoding="utf-8"))
+                    if (not trace["complete"] or trace["seed"] != args.seed or
+                            result["candidate_evaluations"] != 12 or
+                            len({e["name"] for e in result["experiments"] if e["ok"]}) != 12):
+                        raise ValueError(f"Incomplete or mismatched full-budget run: {path}")
                 b = result["confirmation"]["stage2_baseline"]
                 prop = result["confirmation"]["proposed_candidate"]
                 chosen = prop if result["selected"] == result["proposed"] else b
@@ -498,7 +562,7 @@ def summarize_stage3(args) -> None:
                              "candidate_evaluations": result["candidate_evaluations"]})
     raw = pd.DataFrame(rows)
     paired, summary = paired_summary(raw)
-    folder = summary_dir(args, "stage3_summary")
+    folder = summary_dir(args, "stage3_full_summary" if args.full_budget else "stage3_summary")
     folder.mkdir(parents=True, exist_ok=True)
     raw.to_csv(folder / "validation_metrics.csv", index=False)
     paired.to_csv(folder / "paired_replicate_deltas.csv", index=False)
@@ -549,6 +613,10 @@ def main() -> int:
                         help="Skip the full data manifest verification")
     parser.add_argument("--skip-size-sweep", action="store_true",
                         help="Stage 2: do baselines and plots, but not the four training sizes")
+    parser.add_argument("--summary-only", action="store_true",
+                        help="Stage 3: rebuild comparisons from existing cv_results.json files")
+    parser.add_argument("--full-budget", action="store_true",
+                        help="Stage 3 only: run 12-evaluation Qwen alongside saved Qwen and fixed runs")
     parser.add_argument("--model", default="qwen3:8b", help="Ollama model for Stage 3")
     parser.add_argument("--model-digest", default=None,
                         help="Ollama model digest to record in Stage 3 Qwen traces")
@@ -558,6 +626,10 @@ def main() -> int:
     parser.add_argument("--max-turns", type=int, default=24,
                         help="Maximum Qwen agent turns per run")
     args = parser.parse_args()
+    if args.full_budget and (args.stage != "3" or args.budget != 12 or args.max_turns < 12):
+        parser.error("--full-budget requires --stage 3, --budget 12 and at least 12 turns")
+    if args.summary_only and (args.stage != "3" or args.dry_run):
+        parser.error("--summary-only requires --stage 3 and cannot be combined with --dry-run")
     if not 1 <= args.budget <= 12:
         parser.error("--budget must be between 1 and 12")
     if args.max_turns < 1:
@@ -568,8 +640,11 @@ def main() -> int:
     log(f"Project: {ROOT}\nOutputs: {args.output_root}\n"
         f"Stages: {args.stage} | Scenarios: {', '.join(args.scenarios)} | "
         f"Replicates: {', '.join(map(str, args.replicates))}")
-    check_repo(args)
     try:
+        if args.summary_only:
+            summarize_stage3(args)
+            return 0
+        check_repo(args)
         if args.stage in ("1", "all"):
             stage1(args)
         if args.stage in ("2", "all"):
