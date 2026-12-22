@@ -11,6 +11,7 @@ import pandas as pd
 import stages.stage3.cv_tools as cv_tools
 from stages.stage3.fixed_search import run_fixed_search
 from stages.stage3.qwen_prs_agent import run_agent
+from stages.stage3.qwen_full import run_full
 
 
 class FakeDataset:
@@ -88,6 +89,62 @@ class TrainingCVEvaluatorTests(unittest.TestCase):
         self.model_patch = patch.object(cv_tools, "MoEPRS", FakeMoE)
         self.model_patch.start()
         self.addCleanup(self.model_patch.stop)
+
+    def test_full_budget_rejects_early_selection_and_duplicate(self):
+        select = FakeMessage([FakeToolCall("select_variant", {
+            "name": "pc10_l20.01_linear_linear", "reason": "Keep Stage 2"})])
+        experiments = [FakeMessage([FakeToolCall("evaluate_variant", {
+            "choice": i, "hypothesis": "Test reduced gate complexity."})])
+            for i in range(11)]
+        def retry(i):
+            return FakeMessage(content=json.dumps({
+                "choice": i, "hypothesis": "Test reduced gate complexity."}))
+
+        client = FakeClient([select, retry(0), experiments[0], retry(1),
+                             *experiments[2:], select])
+        with tempfile.TemporaryDirectory() as out:
+            result = run_full(FakeDataset(), out, client)
+            trace = json.loads((Path(out) / "trace.json").read_text())
+        self.assertEqual(result["fit_attempts"], 38)
+        self.assertEqual(len({r["name"] for r in result["experiments"]}), 12)
+        self.assertEqual(sum("error" in t for t in trace["turns"]), 2)
+        choices = client.calls[3]["format"]["properties"]["choice"]["enum"]
+        self.assertEqual(len(choices), 62)
+        self.assertNotIn(0, choices)
+        self.assertIn(1, choices)
+        self.assertIn("Choice 0 unavailable", trace["turns"][3]["prompt"])
+        self.assertEqual(client.calls[4]["tools"][0].__name__, "evaluate_variant")
+        self.assertEqual(client.calls[-1]["tools"][0].__name__, "select_variant")
+
+    def test_full_budget_selection_retries_and_fallback(self):
+        experiments = [FakeMessage([FakeToolCall("evaluate_variant", {
+            "choice": i, "hypothesis": "Test reduced gate complexity."})])
+            for i in range(11)]
+        invalid = FakeMessage([FakeToolCall("select_variant", {
+            "name": "missing", "reason": "Incorrect identifier"})])
+        baseline = "pc10_l20.01_linear_linear"
+        valid = FakeMessage([FakeToolCall("select_variant", {
+            "name": baseline, "reason": "Retain Stage 2"})])
+        for last, fallback in [(invalid, True), (valid, False)]:
+            with self.subTest(fallback=fallback), tempfile.TemporaryDirectory() as out:
+                client = FakeClient([*experiments, invalid, last])
+                result = run_full(FakeDataset(), out, client, max_turns=13)
+                trace = json.loads((Path(out) / "trace.json").read_text())
+                prompt = trace["turns"][-1]["prompt"]
+                self.assertIn("MAXIMIZE", prompt)
+                self.assertIn("Ineligible model", prompt)
+                for record in result["experiments"]:
+                    self.assertEqual(record["name"] in prompt, record["eligible_for_selection"])
+                self.assertEqual(trace["selection"].get("fallback", False), fallback)
+                self.assertEqual(result["proposed"], baseline)
+                self.assertEqual(result["fit_attempts"], 38)
+
+    def test_full_budget_turn_limit_never_finalizes_short_run(self):
+        with tempfile.TemporaryDirectory() as out:
+            with self.assertRaisesRegex(RuntimeError, "Incomplete full-budget"):
+                run_full(FakeDataset(), out, FakeClient([FakeMessage()]), max_turns=1)
+            self.assertTrue((Path(out) / "incomplete_trace.json").exists())
+            self.assertFalse((Path(out) / "cv_results.json").exists())
 
     def test_baseline_uses_three_folds_and_is_its_own_reference(self):
         evaluator = cv_tools.TrainingCVEvaluator(FakeDataset(), budget=2, seed=7)
