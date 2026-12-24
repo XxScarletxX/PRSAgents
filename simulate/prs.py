@@ -48,12 +48,10 @@ def my_viprs(beta_marg, R, n, block_of_snp=None,
     ]
     ld_blocks = [R[np.ix_(indices, indices)] for indices in groups]
 
-    # Initialization following the provided implementation.
-    precision_epsilon = 1.0 / (1.0 - h2)
-    # precision_epsilon = 1.0 
-    variance_beta_hyper = h2 / (m * pi)
+    # Match the Stage 1 fits used by the saved Stage 2 and 3 runs.
+    precision_epsilon = 1.0
+    variance_beta_hyper = 0.5 / m
     precision_beta_hyper = 1.0 / variance_beta_hyper
-    # precision_beta_hyper = 1.0 / (0.5/m)
 
     mean_beta = np.zeros(m)
     gamma = np.full(m, pi)

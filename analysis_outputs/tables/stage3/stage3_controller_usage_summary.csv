@@ -1,9 +1,9 @@
 scenario,controller,mean_evaluations,min_evaluations,max_evaluations,mean_wall_seconds,mean_fit_attempts,fallback_count,changed_count
-ancestry_dependent,fixed,12.0,12,12,24.83112226000012,38.0,0,1
-ancestry_dependent,qwen,2.1,2,3,45.744210959999876,8.3,5,1
-locus_varying,fixed,12.0,12,12,18.05718182000019,38.0,0,2
-locus_varying,qwen,1.8,1,3,39.07520595999995,7.4,2,1
-nonlinear_link,fixed,12.0,12,12,18.98933300000008,38.0,0,2
-nonlinear_link,qwen,1.9,1,2,21.78389704000019,7.7,4,0
-shared_effects,fixed,12.0,12,12,24.73114408999991,38.0,0,1
-shared_effects,qwen,1.8,1,2,32.463043650000145,7.4,3,0
+ancestry_dependent,fixed,12.0,12,12,30.44210000000003,38.0,0,3
+ancestry_dependent,qwen,2.0,1,3,26.289300000000186,8.0,1,1
+locus_varying,fixed,12.0,12,12,30.779699999999867,38.0,0,2
+locus_varying,qwen,1.8,1,2,22.71560000000027,7.4,2,1
+nonlinear_link,fixed,12.0,12,12,32.9359000000004,38.0,0,2
+nonlinear_link,qwen,1.7,1,2,20.373499999998966,7.1,1,1
+shared_effects,fixed,12.0,12,12,31.06409999999996,38.0,0,1
+shared_effects,qwen,2.0,1,3,32.878099999999904,8.0,2,0
