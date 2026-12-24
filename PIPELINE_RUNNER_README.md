@@ -85,6 +85,7 @@ from original Qwen cannot be attributed solely to early stopping.
 | ---------------------------------------- | ------------------------------------------------------------------------------ |
 | Stage 1 mean transfer / SE               | `stage1/<scenario>/transfer_mean.csv` and `transfer_se.csv` after 10 reps  |
 | Stage 2 baseline replicate table         | `stage2_replicates/<scenario>/paired_summary.csv` after 10 reps              |
+| Stage 2 frozen predictions | `<method>_validation_predictions.csv` (validation) and `<method>_predictions.csv` (test) in each `stage2_replicates/<scenario>/repN/` and `stage2_training_sizes/<scenario>/replicate_N/n<size>/` folder |
 | Stage 2 gate plots                       | `stage2_figures/<scenario>/replicate_N/`                                     |
 | Stage 2 per-replicate learning curves    | `stage2_training_sizes/<scenario>/replicate_N/` and `stage2_size_figures/` |
 | Stage 2 across-replicate learning curves | `stage2_learning_summary/` after all 40 datasets                             |

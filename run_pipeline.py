@@ -242,6 +242,15 @@ def summary_dir(args, part: str, scenario: str | None = None) -> Path:
     return path_for(args, "partial_summaries", slug, part, *( [scenario] if scenario else []))
 
 
+def stage2_required_outputs(folder: Path) -> list[Path]:
+    files = [folder / "validation_metrics.csv", folder / "validation_gate_weights.csv",
+             folder / "moe_training_loglik.csv", folder / "stage2_config.json"]
+    for method in ("best_single", "multiprs", "genotype_ridge", "stage2_moe"):
+        files.extend([folder / f"{method}_predictions.csv",
+                      folder / f"{method}_validation_predictions.csv"])
+    return files
+
+
 def stage2(args) -> None:
     log("\n========== STAGE 2: BASELINES, GATES AND SIZES ==========")
     for scenario in args.scenarios:
@@ -252,8 +261,7 @@ def stage2(args) -> None:
                    "--scores", str(scores), "--out", str(dest)]
             run_task(args, f"Stage 2 baselines: {scenario} rep {rep}",
                      "stages.stage2.stage2_baselines", cmd, dest,
-                     [dest / "validation_metrics.csv", dest / "validation_gate_weights.csv",
-                      dest / "stage2_moe_predictions.csv"],
+                     stage2_required_outputs(dest),
                      [ROOT / f for f in STAGE2_FILES] + [scores],
                      {"stage": 2, "scenario": scenario, "replicate": rep})
             plots = path_for(args, "stage2_figures", scenario, f"replicate_{rep}")
@@ -278,8 +286,7 @@ def stage2(args) -> None:
                               "--train-size", str(n), "--scores", str(scores),
                               "--out", str(size_dest)],
                              size_dest,
-                             [size_dest / "validation_metrics.csv",
-                              size_dest / "stage2_moe_predictions.csv"],
+                             stage2_required_outputs(size_dest),
                              [ROOT / f for f in STAGE2_FILES] + [scores],
                              {"stage": "stage2_sizes", "scenario": scenario,
                               "replicate": rep, "train_size": n})

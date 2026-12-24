@@ -93,10 +93,12 @@ def run(data, out, scores=None, train_size=None, replicate=0):
         pt = predict(St, Ct, d.dosage[it].astype(float))
         rows.append({'method': name, 'validation_incremental_r2': incremental_r2(yv,pv,Cv),
                      'validation_mse': np.mean((yv-pv)**2), 'n_train': len(y)})
+        pd.DataFrame({'iid': iv, 'prediction': pv}).to_csv(
+            out / f'{name}_validation_predictions.csv', index=False)
         pd.DataFrame({'iid': it, 'prediction': pt}).to_csv(out/f'{name}_predictions.csv',index=False)
     result=pd.DataFrame(rows); result.to_csv(out/'validation_metrics.csv',index=False)
-    # A plotting-ready gate table; actual plotting remains student work.
-    weights=moe.mixing(Cv)
+    # Use the same inputs as predict(), keeping the plotted PC axes in original units.
+    weights = moe.mixing(moe_covariate_scaler.transform(Cv))
     gate=pd.DataFrame(weights,columns=d.panel)
     gate.insert(0,'iid',iv); gate['PC1']=Cv[:,2]; gate['PC2']=Cv[:,3]
     gate.to_csv(out/'validation_gate_weights.csv',index=False)
